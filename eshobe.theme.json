@@ -1,0 +1,172 @@
+{
+  "contractVersion": 1,
+  "key": "savory-box-menu",
+  "name": "Savory Box Menu",
+  "nameFa": "منوی جعبه‌ای سِیوُری",
+  "siteTypes": ["store", "business", "portfolio"],
+  "locales": ["fa", "en"],
+  "proxiesApi": true,
+  "showcase": {
+    "dataset": "cafe-menu"
+  },
+  "capabilities": {
+    "commerce": true,
+    "content": true,
+    "forms": true,
+    "search": true
+  },
+  "design": {
+    "primary": "#7ac143",
+    "accent": "#e51b23",
+    "background": "#f7f5fb",
+    "foreground": "#242233",
+    "radius": "lg",
+    "lineHeight": 1.8
+  },
+  "deployment": {
+    "strategy": "registry_image",
+    "registryProvider": "ghcr",
+    "registryImageRepository": "ghcr.io/alifarjoodi/resturantmenu",
+    "registryVisibility": "public"
+  },
+  "build": {
+    "buildPack": "dockerfile",
+    "baseDirectory": "/",
+    "dockerfileLocation": "Dockerfile",
+    "installCommand": null,
+    "buildCommand": null,
+    "startCommand": null,
+    "publishDirectory": null,
+    "port": 3000,
+    "healthCheckPath": "/api/health",
+    "isStatic": false
+  },
+  "env": [
+    {
+      "key": "ESHOBE_RECEIPT_SECRET",
+      "source": "tenant",
+      "required": false,
+      "secret": true,
+      "labelFa": "کلید امضای رسید سفارش",
+      "help": "فقط سمت سرور: دقیقاً همان PAYLOAD_SECRET خود CMS برای بررسی امضای لینک رسید. با ESHOBE_REVALIDATE_SECRET متفاوت است."
+    }
+  ],
+  "settings": {
+    "menuTitle": {
+      "type": "text",
+      "default": "Favorite menu",
+      "labelFa": "عنوان منو",
+      "labelEn": "Menu heading",
+      "group": "general"
+    },
+    "menuEmoji": {
+      "type": "text",
+      "default": "😋",
+      "labelFa": "ایموجی کنار عنوان",
+      "labelEn": "Heading emoji",
+      "group": "general"
+    },
+    "orderingEnabled": {
+      "type": "boolean",
+      "default": true,
+      "labelFa": "فعال‌سازی سبد خرید و ثبت سفارش",
+      "labelEn": "Enable cart and online ordering",
+      "group": "general"
+    },
+    "showNavigation": {
+      "type": "boolean",
+      "default": true,
+      "labelFa": "نمایش نوار ناوبری",
+      "labelEn": "Show sidebar navigation",
+      "group": "design",
+      "category": "navigation",
+      "section": "menu"
+    },
+    "showFavorites": {
+      "type": "boolean",
+      "default": true,
+      "labelFa": "نمایش دکمه علاقه‌مندی‌ها",
+      "labelEn": "Show favourites heart button",
+      "group": "design",
+      "category": "layout",
+      "section": "cards"
+    },
+    "menuLimit": {
+      "type": "number",
+      "default": 100,
+      "min": 1,
+      "max": 100,
+      "labelFa": "حداکثر آیتم در منو",
+      "labelEn": "Maximum menu items",
+      "group": "design",
+      "category": "layout",
+      "section": "general"
+    },
+    "pageTitleSize": {
+      "type": "responsiveFontSize",
+      "group": "design",
+      "category": "typography",
+      "section": "headings",
+      "labelFa": "اندازه عنوان صفحه",
+      "labelEn": "Page heading size",
+      "unit": "px",
+      "default": { "desktop": 22, "tablet": 20, "mobile": 19 },
+      "min": 15,
+      "max": 48,
+      "step": 1,
+      "locales": ["fa", "en"]
+    },
+    "cardTitleSize": {
+      "type": "responsiveFontSize",
+      "group": "design",
+      "category": "typography",
+      "section": "cards",
+      "labelFa": "اندازه عنوان کارت غذا",
+      "labelEn": "Dish card title size",
+      "unit": "px",
+      "default": { "desktop": 16, "tablet": 15, "mobile": 15 },
+      "min": 12,
+      "max": 32,
+      "step": 1,
+      "locales": ["fa", "en"]
+    },
+    "bodyTextSize": {
+      "type": "responsiveFontSize",
+      "group": "design",
+      "category": "typography",
+      "section": "body",
+      "labelFa": "اندازه متن توضیحات",
+      "labelEn": "Description body size",
+      "unit": "px",
+      "default": { "desktop": 13, "tablet": 13, "mobile": 12 },
+      "min": 11,
+      "max": 24,
+      "step": 1,
+      "locales": ["fa", "en"]
+    },
+    "priceTextSize": {
+      "type": "responsiveFontSize",
+      "group": "design",
+      "category": "typography",
+      "section": "cards",
+      "labelFa": "اندازه قیمت کارت",
+      "labelEn": "Card price size",
+      "unit": "px",
+      "default": { "desktop": 16, "tablet": 16, "mobile": 17 },
+      "min": 12,
+      "max": 32,
+      "step": 1,
+      "locales": ["fa", "en"]
+    }
+  },
+  "contentSlots": [
+    {
+      "key": "home",
+      "type": "page",
+      "required": false,
+      "labelFa": "صفحه اصلی",
+      "labelEn": "Home page",
+      "help": "صفحه منتشرشده اصلی فروشگاه. بلوک productGrid در حالت cafe منوی POS و دسته‌بندی‌ها را تأمین می‌کند."
+    }
+  ]
+}
