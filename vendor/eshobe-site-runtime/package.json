@@ -6,36 +6,37 @@
   "license": "MIT",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "types": "./src/index.ts",
+      "import": "./lib/index.js"
     },
     "./format": {
-      "types": "./dist/format.d.ts",
-      "import": "./dist/format.js"
+      "types": "./src/format.ts",
+      "import": "./lib/format.js"
     },
     "./money": {
-      "types": "./dist/money.d.ts",
-      "import": "./dist/money.js"
+      "types": "./src/money.ts",
+      "import": "./lib/money.js"
     },
     "./theme": {
-      "types": "./dist/theme.d.ts",
-      "import": "./dist/theme.js"
+      "types": "./src/theme.ts",
+      "import": "./lib/theme.js"
     },
     "./blocks": {
-      "types": "./dist/blocks.d.ts",
-      "import": "./dist/blocks.js"
+      "types": "./src/blocks.ts",
+      "import": "./lib/blocks.js"
     },
     "./slug": {
-      "types": "./dist/slug.d.ts",
-      "import": "./dist/slug.js"
+      "types": "./src/slug.ts",
+      "import": "./lib/slug.js"
     },
     "./locale": {
-      "types": "./dist/locale.d.ts",
-      "import": "./dist/locale.js"
+      "types": "./src/locale.ts",
+      "import": "./lib/locale.js"
     }
   },
   "files": [
-    "dist"
+    "lib",
+    "src"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
