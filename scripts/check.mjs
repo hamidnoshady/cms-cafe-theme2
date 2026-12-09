@@ -12,7 +12,32 @@ assert.match(manifest.key, /^[a-z0-9-]+$/);
 assert.equal(manifest.deployment.strategy, 'registry_image');
 assert.equal(manifest.deployment.registryProvider, 'ghcr');
 assert.match(manifest.deployment.registryImageRepository, /^ghcr\.io\/[a-z0-9._-]+\/[a-z0-9._/-]+$/i);
-assert.match(String(manifest.showcase?.dataset ?? ''), /^[a-z0-9-]+$/);
+
+// Official Eshobe CMS showcase dataset CI gate (docs/themes/showcases.md §7)
+const SHOWCASE_DATASETS = {
+  'cafe-menu': 'store',
+  architecture: 'portfolio',
+  retail: 'store',
+  portfolio: 'portfolio',
+  business: 'business',
+};
+assert.ok(manifest.showcase && typeof manifest.showcase === 'object', 'showcase.dataset is required');
+const expectedShowcaseSiteType = SHOWCASE_DATASETS[manifest.showcase.dataset];
+assert.ok(expectedShowcaseSiteType, `unknown showcase.dataset: ${manifest.showcase.dataset}`);
+assert.ok(
+  Array.isArray(manifest.siteTypes) && manifest.siteTypes.includes(expectedShowcaseSiteType),
+  `showcase.dataset ${manifest.showcase.dataset} requires siteTypes to include ${expectedShowcaseSiteType}`,
+);
+assert.ok(Array.isArray(manifest.locales) && manifest.locales.length > 0, 'locales must be non-empty');
+for (const loc of manifest.locales) assert.ok(['fa', 'en'].includes(loc), `unsupported locale: ${loc}`);
+const ALLOWED_SLOT_TYPES = new Set(['page', 'post', 'category', 'form', 'media']);
+const seenSlots = new Set();
+for (const slot of manifest.contentSlots ?? []) {
+  assert.match(slot.key, /^[a-z][A-Za-z0-9]{0,63}$/);
+  assert.ok(!seenSlots.has(slot.key), `duplicate contentSlot key: ${slot.key}`);
+  seenSlots.add(slot.key);
+  assert.ok(ALLOWED_SLOT_TYPES.has(slot.type), `unsupported contentSlot type: ${slot.type}`);
+}
 
 for (const color of ['primary', 'accent', 'background', 'foreground']) {
   assert.match(manifest.design[color], /^#[0-9a-f]{6}$/i);

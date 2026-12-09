@@ -42,6 +42,11 @@ export function createApp({ env = process.env, client: injectedClient, fetchImpl
   const demo = client.demo === true;
   const setupError = injectedClient ? '' : configurationError(config);
 
+  const reqProto = (req) => {
+    const raw = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    return raw === 'https' || raw === 'http' ? raw : (req.socket?.encrypted ? 'https' : 'http');
+  };
+
   async function siteContext(pathname, search, req) {
     const site = await client.getSite();
     const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
@@ -66,7 +71,7 @@ export function createApp({ env = process.env, client: injectedClient, fetchImpl
       settings,
       path: pathname,
       search,
-      requestOrigin: `http://${req.headers.host || 'localhost'}`,
+      requestOrigin: `${reqProto(req)}://${req.headers.host || 'localhost'}`,
     };
   }
 
@@ -99,8 +104,11 @@ export function createApp({ env = process.env, client: injectedClient, fetchImpl
     try { ctx = await siteContext(pathname, url.searchParams, req); }
     catch (error) {
       const status = error instanceof CmsError && error.status === 404 ? 404 : 503;
-      return html(res, status, renderError({ t: strings(config.locale) }, status, status === 404 ? 'This site is not connected.' : 'The store is temporarily unavailable. Please try again later.'), req);
+      const errStrings = strings(config.locale);
+      const demoBanner = config.showcase ? `<aside class="demo-banner" role="note">${e(errStrings.showcaseBanner)}</aside>` : '';
+      return html(res, status, renderError({ t: errStrings, demoBanner, showcase: config.showcase }, status, status === 404 ? 'This site is not connected.' : 'The store is temporarily unavailable. Please try again later.'), req);
     }
+    if (ctx.site._datasetRevision) res.setHeader('X-Eshobe-Dataset-Revision', String(ctx.site._datasetRevision));
     if (ctx.site.status !== 'active') {
       ctx.locale = ctx.site.defaultLocale; ctx.t = strings(ctx.locale);
       return html(res, 200, renderError(ctx, 200, ctx.t.holding), req, { cache: 'no-store' });
@@ -127,9 +135,12 @@ export function createApp({ env = process.env, client: injectedClient, fetchImpl
     const page_number = Math.max(1, Math.min(10000, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1));
 
     if (route.kind === 'checkout') {
-      if (!ctx.config.receiptSecret) return html(res, 503, await renderContent(ctx, { heading: ctx.t.receipt, body: `<p class="notice">${e(ctx.t.receiptUnavailable)}</p>`, noindex: true }), req, { cache: 'no-store' });
+      if (ctx.showcase || !ctx.orderingEnabled) {
+        return html(res, 404, renderError(ctx, 404, ctx.t.notFound), req, { cache: 'no-store', referrerPolicy: 'no-referrer' });
+      }
+      if (!ctx.config.receiptSecret) return html(res, 503, await renderContent(ctx, { heading: ctx.t.receipt, body: `<p class="notice">${e(ctx.t.receiptUnavailable)}</p>`, noindex: true }), req, { cache: 'no-store', referrerPolicy: 'no-referrer' });
       const receipt = await renderReceipt(ctx, route.order, url.searchParams);
-      if (!receipt) return html(res, 404, renderError(ctx, 404, ctx.t.notFound), req, { cache: 'no-store' });
+      if (!receipt) return html(res, 404, renderError(ctx, 404, ctx.t.notFound), req, { cache: 'no-store', referrerPolicy: 'no-referrer' });
       return html(res, 200, await renderContent(ctx, { heading: receipt.title, body: receipt.body, noindex: true }), req, { cache: 'no-store', referrerPolicy: 'no-referrer' });
     }
 
@@ -284,7 +295,7 @@ export function createApp({ env = process.env, client: injectedClient, fetchImpl
   async function seo(res, req, pathname) {
     let site;
     try { site = await client.getSite(); } catch { return text(res, 503, 'Unavailable'); }
-    const origin = publicOrigin(config, site, `http://${req.headers.host}`);
+    const origin = publicOrigin(config, site, `${reqProto(req)}://${req.headers.host}`);
     if (pathname === '/robots.txt') return text(res, 200, site.status === 'active' && !config.showcase ? `User-agent: *\nAllow: /\nDisallow: /checkout/\nDisallow: /search\nSitemap: ${origin}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n');
     if (site.status !== 'active' || config.showcase) return text(res, 200, '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>', 'application/xml');
     const urls = [];

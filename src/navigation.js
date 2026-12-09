@@ -105,15 +105,17 @@ export function navigationView(ctx, cmsItems = [], categories = []) {
       </div>`
     : '';
 
-  const tablePill = ctx.tableToken
+  const tablePill = ctx.tableToken && orderingEnabled
     ? `<div class="sidebar-status sidebar-status--table" role="status">${NAV_ICONS.table}<span>${e(t.tableActive)}</span></div>`
     : (!orderingEnabled && !ctx.showcase
       ? `<div class="sidebar-status">${e(t.menuOnlyNotice)}</div>`
       : '');
 
+  const langBasePath = currentPath === '/menu' || currentPath.endsWith('/menu') ? '/menu' : '/';
+  const tokenQuery = ctx.tableToken ? `?tableToken=${encodeURIComponent(ctx.tableToken)}` : '';
   const languages = site.availableLocales
     .filter((l) => l !== locale)
-    .map((l) => `<a class="sidebar-lang" href="${e(pathFor(site, l))}" hreflang="${e(l)}" lang="${e(l)}">${l === 'fa' ? 'فارسی' : 'EN'}</a>`)
+    .map((l) => `<a class="sidebar-lang" href="${e(`${pathFor(site, l, langBasePath)}${tokenQuery}`)}" hreflang="${e(l)}" lang="${e(l)}">${l === 'fa' ? 'فارسی' : 'EN'}</a>`)
     .join('');
 
   return `<ul class="sidebar-nav__list">${primaryMarkup}</ul>

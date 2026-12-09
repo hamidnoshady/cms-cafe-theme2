@@ -117,6 +117,10 @@ export function strings(locale) {
     cartNeedsTable: ['برای سفارش سر میز، کد QR میز لازم است.', 'Dine-in requires a table QR scan.'],
     chooseOne: ['یک مورد انتخاب کنید', 'Choose one'],
     chooseAny: ['انتخاب اختیاری', 'Optional add-ons'],
+    counterNote: ['سفارش شما ثبت شد؛ پرداخت هنگام تحویل در صندوق انجام می‌شود.', 'Your order is confirmed; payment will be collected at the counter.'],
+    refreshStatus: ['بروزرسانی وضعیت سفارش', 'Refresh order status'],
+    cartLineLimit: ['حداکثر ۵۰ قلم متفاوت در هر سفارش مجاز است.', 'Up to 50 different lines are allowed per order.'],
+    showcaseFormDisabled: ['در نسخه نمایشی ارسال فرم غیرفعال است.', 'Form submissions are disabled in showcase preview.'],
   };
   return Object.fromEntries(Object.entries(pairs).map(([key, values]) => [key, values[fa ? 0 : 1]]));
 }

@@ -451,3 +451,114 @@ test('end-user sidebar renders POS categories and contains zero backend/admin na
   }
 });
 
+test('GET /api/checkout/callback and /api/payments/methods preserve visitor Host, X-Forwarded-Proto, and no-store without leaking credentials', async (t) => {
+  const { base, cms } = await running(t);
+  const expectedHost = new URL(base).host;
+
+  const cb = await fetch(`${base}/api/checkout/callback?order=${ORDER_ID}&Status=OK`, {
+    redirect: 'manual',
+    headers: { 'x-forwarded-proto': 'https', cookie: 'session=secret', authorization: 'Bearer visitor' },
+  });
+  assert.equal(cb.status, 302);
+  assert.equal(cb.headers.get('cache-control'), 'no-store');
+  assert.match(cb.headers.get('location') || '', new RegExp(`^/checkout/${ORDER_ID}\\?r=`));
+  const cbReq = cms.state.requests.find((r) => r.path.startsWith('/api/checkout/callback'));
+  assert.equal(cbReq.host, expectedHost, 'Host header preserved on GET payment callback');
+  assert.equal(cbReq.headers['x-forwarded-proto'], 'https', 'X-Forwarded-Proto preserved behind reverse proxy');
+  assert.equal(cbReq.headers.authorization, undefined);
+  assert.equal(cbReq.headers.cookie, undefined);
+
+  const pm = await fetch(`${base}/api/payments/methods`, { headers: { 'x-forwarded-proto': 'https' } });
+  assert.equal(pm.status, 200);
+  assert.equal(pm.headers.get('cache-control'), 'no-store');
+  const pmReq = cms.state.requests.find((r) => r.path === '/api/payments/methods');
+  assert.equal(pmReq.host, expectedHost, 'Host header preserved on GET /api/payments/methods');
+  assert.equal(cmsOwnedApi('/api/checkout/receipt', 'GET'), true);
+});
+
+test('required modifier group with all options retired marks item unavailable per cafe-menu.md §2.4', () => {
+  const brokenRequired = {
+    ...cafeItem,
+    modifierGroups: [
+      {
+        sourceId: 'size',
+        label: 'اندازه',
+        minSelections: 1,
+        maxSelections: 1,
+        active: true,
+        options: [{ sourceId: 'retired-only', label: 'قدیمی', priceDelta: 0, active: false }],
+      },
+    ],
+  };
+  assert.equal(activeModifierGroups(brokenRequired).length, 0);
+  assert.equal(menuState(brokenRequired), 'unavailable');
+  const vm = productViewModel(brokenRequired, { store: { currency: 'IRT' }, media: { origin: 'https://shop.example' }, defaultLocale: 'fa' }, 'fa', 0);
+  assert.equal(vm.canBuy, false);
+  assert.equal(vm.state, 'unavailable');
+});
+
+test('counter-payment café receipt shows counter method, modifiers, live refresh link, suppresses bank instructions, and never renders tableToken', async (t) => {
+  const { base, cms } = await running(t);
+  const signature = receiptSignature(RECEIPT_SECRET, SITE_ID, ORDER_ID);
+  cms.state.orderDoc = {
+    ...rejectedCafeOrder,
+    payment: { provider: 'counter' },
+    items: [
+      {
+        productTitle: 'لاته کارامل',
+        quantity: 1,
+        unitPrice: 165000,
+        total: 165000,
+        modifiers: [{ groupLabel: 'شیر', options: [{ label: 'شیر جو دوسر' }] }],
+      },
+    ],
+    cafe: {
+      fulfillment: 'preparing',
+      serviceMode: 'dine_in',
+      tableLabel: 'میز ۳',
+      tableToken: 'SECRET-QR-TOKEN-NEVER-RENDER',
+      paymentChoice: 'counter',
+    },
+  };
+  const html = await (await fetch(`${base}/checkout/${ORDER_ID}?r=${signature}`)).text();
+  assert.ok(html.includes('در حال پخت'), 'shows preparing fulfilment state');
+  assert.ok(html.includes('پرداخت در صندوق'), 'shows pay-at-counter method');
+  assert.ok(html.includes('شیر جو دوسر'), 'shows chosen modifiers on receipt');
+  assert.ok(html.includes('میز ۳'), 'shows staff tableLabel');
+  assert.ok(html.includes('receipt__refresh'), 'shows live status refresh button for active fulfilment');
+  assert.ok(!html.includes('پرداخت کارت به کارت'), 'suppresses bank-transfer instructions for counter payment');
+  assert.ok(!html.includes('SECRET-QR-TOKEN-NEVER-RENDER'), 'never renders tableToken on receipt');
+});
+
+test('tableToken is preserved across language switches on /menu', async (t) => {
+  const { base, cms } = await running(t);
+  cms.state.cafe = true;
+  const html = await (await fetch(`${base}/menu?tableToken=table-7-abc123`)).text();
+  assert.ok(html.includes('href="/en/menu?tableToken=table-7-abc123"'), 'language switcher preserves tableToken on /menu');
+});
+
+test('showcase mode forwards dataset revision, disables CMS forms, returns 404 on /checkout without receipt secret, and keeps demo badge on error pages', async (t) => {
+  const { base, cms } = await running(t, {
+    ESHOBE_SHOWCASE: 'true',
+    ESHOBE_SHOWCASE_DATASET: 'cafe-menu',
+    ESHOBE_RECEIPT_SECRET: '',
+  });
+  cms.state.datasetRevision = 'cafe-menu@v2-rev1';
+
+  const homeRes = await fetch(`${base}/`);
+  assert.equal(homeRes.status, 200);
+  assert.equal(homeRes.headers.get('x-eshobe-dataset-revision'), 'cafe-menu@v2-rev1');
+  const homeHtml = await homeRes.text();
+  assert.match(homeHtml, /class="cms-form"[\s\S]*?<button class="cms-button" type="submit" disabled>/, 'formBlock submit disabled in showcase');
+
+  const receiptRes = await fetch(`${base}/checkout/${ORDER_ID}?r=anything`);
+  assert.equal(receiptRes.status, 404, 'showcase returns 404 instead of 503 when ESHOBE_RECEIPT_SECRET is unset');
+  assert.equal(receiptRes.headers.get('x-robots-tag'), 'noindex');
+  const receiptHtml = await receiptRes.text();
+  assert.ok(receiptHtml.includes('نسخه نمایشی'), 'error page still shows showcase demo badge');
+
+  const cbRes = await fetch(`${base}/api/checkout/callback?order=${ORDER_ID}`);
+  assert.equal(cbRes.status, 403, 'showcase blocks payment callback endpoint');
+});
+
+

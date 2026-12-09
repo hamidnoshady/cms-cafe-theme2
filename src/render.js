@@ -10,6 +10,7 @@ import { renderReceipt } from './receipt.js';
 import { asset } from './assets.js';
 import { savoryHexLogoHtml, navigationView } from './navigation.js';
 import { typographyCss } from './typography.js';
+import { menuGroupsFor } from './menu.js';
 
 const template = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../eshobe.theme.json', import.meta.url), 'utf8'));
@@ -176,7 +177,10 @@ export async function renderHome(ctx, page) {
   const cafe = grid?.mode === 'cafe';
   let products = [];
   if (grid) products = await client.productsForBlock(grid, site, locale, settings);
-  else if (site.type === 'store' && !page) products = await client.list('products', { locale, limit: settings.menuLimit }).then((result) => result.docs);
+  else if (site.type === 'store' && !page) {
+    const docs = await client.list('products', { locale, limit: settings.menuLimit }).then((result) => result.docs);
+    products = docs.some((p) => p?.menuSourceSystem) ? menuGroupsFor(docs) : docs;
+  }
 
   const productCutIdx = products.findIndex((p) => hasWhyParsehMarker(p?.title) || hasWhyParsehMarker(p?.summary));
   const stopAfterMenu = productCutIdx !== -1;
@@ -231,7 +235,7 @@ export async function renderHome(ctx, page) {
             ${hasPills ? `<button type="button" class="ui-button ui-button--outline view-btn is-active" id="toggle-filter-pills" data-action="toggle-filters" aria-expanded="true" aria-label="${e(t.filterLabel)}">${FILTER_LINES_ICON}</button>` : ''}
             <button type="button" class="ui-button ui-button--outline view-btn is-active" id="toggle-layout-mode" data-action="toggle-layout" aria-pressed="false" aria-label="${e(t.gridViewLabel)}">${GRID_DOTS_ICON}</button>
           </div>
-          ${ctx.tableToken ? `<span class="table-qr-chip" role="status">${e(t.tableActive)}</span>` : ''}
+          ${ctx.tableToken && orderingEnabled ? `<span class="table-qr-chip" role="status">${e(t.tableActive)}</span>` : ''}
         </div>
         ${categoryPills}
         <section class="menu-section" aria-labelledby="menu-title">
@@ -427,7 +431,7 @@ export async function renderBlocksPage(ctx, page) {
 }
 
 export function renderError(ctx, status, message) {
-  const content = `<main class="status-page">
+  const content = `${ctx.demoBanner || ''}<main class="status-page">
     <div class="status-page__card">
       ${savoryHexLogoHtml()}
       <p class="eyebrow">${e(ctx.site?.branding?.displayName || 'Savory')}</p>

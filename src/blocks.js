@@ -210,8 +210,9 @@ async function renderForm(block, ctx) {
     return `<div class="cms-field">${['checkbox', 'radio'].includes(type) ? input : `<label for="${id}">${label}${required ? ' *' : ''}</label>${input}`}</div>`;
   }).join('');
   const confirmation = typeof form.confirmationMessage === 'string' ? `<p>${e(form.confirmationMessage)}</p>` : lexical(form.confirmationMessage, ctx);
+  const disabled = ctx.showcase || ctx.demo ? ' disabled' : '';
   return {
-    html: `${block.enableIntro ? lexical(block.introContent, ctx) : ''}<h2>${e(form.title)}</h2><form class="cms-form" data-form-id="${e(form.id)}" data-confirmation-type="${e(form.confirmationType || 'message')}" data-redirect="${e(linkUrl(form.redirect, ctx.site, ctx.locale) || safeUrl(form.redirect?.url) || '')}"><div class="honeypot" aria-hidden="true"><label>Website<input name="__eshobe_website_check" tabindex="-1" autocomplete="off"></label></div>${fields}<button class="cms-button" type="submit">${e(form.submitButtonLabel || ctx.t.send)}</button><p class="form-status" role="status" aria-live="polite"></p>${confirmation ? `<template data-confirmation>${confirmation}</template>` : ''}</form>`,
+    html: `${block.enableIntro ? lexical(block.introContent, ctx) : ''}<h2>${e(form.title)}</h2><form class="cms-form" data-form-id="${e(form.id)}" data-confirmation-type="${e(form.confirmationType || 'message')}" data-redirect="${e(linkUrl(form.redirect, ctx.site, ctx.locale) || safeUrl(form.redirect?.url) || '')}"><div class="honeypot" aria-hidden="true"><label>Website<input name="__eshobe_website_check" tabindex="-1" autocomplete="off"></label></div>${fields}<button class="cms-button" type="submit"${disabled}>${e(form.submitButtonLabel || ctx.t.send)}</button><p class="form-status" role="status" aria-live="polite"></p>${confirmation ? `<template data-confirmation>${confirmation}</template>` : ''}</form>`,
     cut: false,
   };
 }

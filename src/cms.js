@@ -26,7 +26,7 @@ export class CmsClient {
     this.cache = new ContentCache(config.ttl);
     this.demo = false;
   }
-  async request(path) {
+  async requestWithHeaders(path) {
     let response;
     try {
       response = await this.fetch(`${this.config.cmsUrl}${path}`, {
@@ -37,12 +37,15 @@ export class CmsClient {
       });
     } catch { throw new CmsError('The CMS is temporarily unavailable.'); }
     if (!response.ok) throw new CmsError('The CMS could not serve this site.', response.status === 404 ? 404 : 503);
-    try { return await response.json(); }
+    try { return { data: await response.json(), headers: response.headers }; }
     catch { throw new CmsError('The CMS returned an invalid response.'); }
+  }
+  async request(path) {
+    return (await this.requestWithHeaders(path)).data;
   }
   async getSite() {
     return this.cache.get('site', async () => {
-      const site = await this.request('/api/site');
+      const { data: site, headers } = await this.requestWithHeaders('/api/site');
       if (site.contractVersion !== 1) throw new CmsError('Unsupported CMS contract; this theme implements v1.');
       if (site.id !== this.config.siteId) throw new CmsError('The site key does not match the configured site.');
       if (!Array.isArray(site.availableLocales) || !site.availableLocales.length || !site.availableLocales.includes(site.defaultLocale)) {
@@ -55,6 +58,8 @@ export class CmsClient {
       site.themeRuntime.settings ??= {};
       site.themeRuntime.bindings ??= {};
       site.paymentMethods = site.payments?.methods ?? site.paymentMethods ?? [];
+      const datasetRev = headers?.get?.('x-eshobe-dataset-revision');
+      if (datasetRev) site._datasetRevision = datasetRev;
       return site;
     });
   }
@@ -104,7 +109,10 @@ export class CmsClient {
     return ordered((await this.list('products', query)).docs);
   }
   async getRedirect(path, site, locale) {
-    const result = await this.list('redirects', { where: { from: { equals: path } }, limit: 1, depth: 1, locale });
+    let result;
+    try {
+      result = await this.list('redirects', { where: { from: { equals: path } }, limit: 1, depth: 1, locale });
+    } catch { return null; }
     const row = result.docs[0];
     if (!row) return null;
     const target = row.to;
@@ -117,23 +125,30 @@ export class CmsClient {
       ?? (site.menus?.items ?? []).find((m) => m.location === 'header' || m.locations?.includes('header'));
     let items = [];
     if (descriptor) {
-      const result = await this.list('menus', { where: { id: { equals: descriptor.id }, isActive: { equals: true } }, locale, limit: 1 });
-      const menu = result.docs[0];
-      if (menu?.isActive) {
-        items = (menu.items ?? []).filter((i) => i.status === 'published').sort((a, b) => (a.menuOrder ?? 0) - (b.menuOrder ?? 0)).map((item) => {
-          const ref = item.reference;
-          const doc = typeof ref?.value === 'object' ? ref.value : null;
-          const url = item.url ? safeUrl(item.url) : linkFromReference(ref, site, locale);
-          return url ? { id: item.key, label: item.label || doc?.title || doc?.name, url, parent: item.parentKey || null, newTab: item.newTab } : null;
-        }).filter(Boolean);
-      }
+      try {
+        const result = await this.list('menus', { where: { id: { equals: descriptor.id }, isActive: { equals: true } }, locale, limit: 1 });
+        const menu = result.docs[0];
+        if (menu?.isActive) {
+          items = (menu.items ?? []).filter((i) => i.status === 'published').sort((a, b) => (a.menuOrder ?? 0) - (b.menuOrder ?? 0)).map((item) => {
+            const ref = item.reference;
+            const doc = typeof ref?.value === 'object' ? ref.value : null;
+            const url = item.url ? safeUrl(item.url) : linkFromReference(ref, site, locale);
+            return url ? { id: item.key, label: item.label || doc?.title || doc?.name, url, parent: item.parentKey || null, newTab: item.newTab } : null;
+          }).filter(Boolean);
+        }
+      } catch { /* Optional navigation menu may be absent */ }
     }
     if (!items.length) {
-      const result = await this.list('header', { locale, limit: 1 });
-      items = (result.docs[0]?.navItems ?? []).map((row, i) => ({ id: String(i), label: row.link?.label, url: navigationLink(row.link, site, locale), parent: null, newTab: row.link?.newTab })).filter((i) => i.url && i.label);
+      try {
+        const result = await this.list('header', { locale, limit: 1 });
+        items = (result.docs[0]?.navItems ?? []).map((row, i) => ({ id: String(i), label: row.link?.label, url: navigationLink(row.link, site, locale), parent: null, newTab: row.link?.newTab })).filter((i) => i.url && i.label);
+      } catch { /* Optional header collection may be absent */ }
     }
-    const footer = await this.list('footer', { locale, limit: 1 });
-    const footerItems = (footer.docs[0]?.navItems ?? []).map((row, i) => ({ id: String(i), label: row.link?.label, url: navigationLink(row.link, site, locale), newTab: row.link?.newTab })).filter((i) => i.url && i.label);
+    let footerItems = [];
+    try {
+      const footer = await this.list('footer', { locale, limit: 1 });
+      footerItems = (footer.docs[0]?.navItems ?? []).map((row, i) => ({ id: String(i), label: row.link?.label, url: navigationLink(row.link, site, locale), newTab: row.link?.newTab })).filter((i) => i.url && i.label);
+    } catch { /* Optional footer collection may be absent */ }
     return { header: items, footer: footerItems };
   }
   invalidate() { this.cache.invalidate(); }

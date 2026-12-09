@@ -27,6 +27,11 @@ export async function renderReceipt(ctx, orderId, params) {
   // Never render tableToken on the receipt — only `cafe.tableLabel` if staff supplied one.
   const cafe = order.cafe && typeof order.cafe === 'object' ? order.cafe : null;
   const fulfilment = typeof cafe?.fulfillment === 'string' ? cafe.fulfillment : null;
+  const paymentProvider = order.payment?.provider || cafe?.paymentChoice || '';
+  const isCounterPayment = paymentProvider === 'counter';
+  const paymentChoiceLabel = isCounterPayment
+    ? t.payAtCounter
+    : cafe?.paymentChoice === 'online' ? t.payOnline : null;
   const fulfilmentLabel = {
     awaiting_approval: t.fulfilAwaiting,
     accepted: t.fulfilAccepted,
@@ -42,15 +47,26 @@ export async function renderReceipt(ctx, orderId, params) {
   const cafeNote = fulfilment === 'rejected' ? t.rejectedNote
     : fulfilment === 'cancelled' ? t.cancelledNote
     : fulfilment === 'awaiting_approval' ? t.awaitingNote
-    : order.status === 'paid' ? t.paidNote : t.pendingNote;
+    : order.status === 'paid' ? t.paidNote
+    : isCounterPayment ? t.counterNote : t.pendingNote;
   const rejectionReason = fulfilment === 'rejected' && typeof cafe?.fulfillmentReason === 'string'
     ? cafe.fulfillmentReason.trim()
     : '';
+  const isActiveFulfilment = ['awaiting_approval', 'accepted', 'preparing', 'ready'].includes(fulfilment || '');
 
   const renderItemModifiers = (item) => {
     const mods = Array.isArray(item.modifiers) ? item.modifiers : [];
     if (!mods.length) return '';
-    const labels = mods.flatMap((m) => (m.options ?? []).map((o) => o.label || o.name).filter(Boolean));
+    const labels = mods.flatMap((m) => {
+      if (!m || typeof m !== 'object') return [];
+      const fromOptions = (m.options ?? m.selectedOptions ?? [])
+        .map((o) => (typeof o === 'string' ? o : (o?.label || o?.name)))
+        .filter(Boolean);
+      if (fromOptions.length) return fromOptions;
+      if (Array.isArray(m.optionLabels)) return m.optionLabels.filter(Boolean);
+      if (typeof m.label === 'string' && m.label) return [m.label];
+      return [];
+    });
     return labels.length ? `<small class="receipt-line__mods">${e(labels.join(' · '))}</small>` : '';
   };
 
@@ -67,6 +83,7 @@ export async function renderReceipt(ctx, orderId, params) {
       ${row(t.status, status)}
       ${fulfilmentLabel ? row(t.fulfillment, fulfilmentLabel) : ''}
       ${serviceLabel ? row(t.serviceMode, serviceLabel) : ''}
+      ${paymentChoiceLabel ? row(t.payment, paymentChoiceLabel) : ''}
       ${order.createdAt ? row(ctx.locale === 'fa' ? 'تاریخ' : 'Date', formatDate(order.createdAt, locale)) : ''}
       ${row(t.name, order.buyer?.name)}
       ${row(t.phone, toLocaleDigits(order.buyer?.phone || '', locale))}
@@ -90,7 +107,8 @@ export async function renderReceipt(ctx, orderId, params) {
       ${(order.fees ?? []).map((fee) => row(fee.label || fee.name || t.fees, money(fee.total))).join('')}
       ${row(t.total, money(order.total), 'receipt-total')}
     </dl>
-    ${order.status !== 'paid' && instructions && fulfilment !== 'rejected' && fulfilment !== 'cancelled' ? `<section class="receipt-instructions"><h2>${e(t.instructions)}</h2><p>${e(instructions)}</p></section>` : ''}
+    ${isActiveFulfilment ? `<div class="cms-actions"><a class="cms-button receipt__refresh" href="">${e(t.refreshStatus)}</a></div>` : ''}
+    ${order.status !== 'paid' && !isCounterPayment && instructions && fulfilment !== 'rejected' && fulfilment !== 'cancelled' ? `<section class="receipt-instructions"><h2>${e(t.instructions)}</h2><p>${e(instructions)}</p></section>` : ''}
     ${order.buyer?.note ? `<section class="receipt-instructions"><h2>${e(t.note)}</h2><p>${e(order.buyer.note)}</p></section>` : ''}
   </article>`;
   return { body, title: t.receipt };

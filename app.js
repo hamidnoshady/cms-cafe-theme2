@@ -371,6 +371,12 @@
     } catch { /* fall through */ }
     return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   }
+  const MAX_CART_LINES = 50;
+  function maxQuantityFor(product, variationKey = '') {
+    const variation = variationKey ? product?.variations?.find((v) => v.key === variationKey) : null;
+    const stock = product?.type === 'variable' ? variation?.available : product?.stock;
+    return Number.isInteger(stock) && stock > 0 ? Math.min(99, stock) : 99;
+  }
   function addToCart(index, quantity, selection, variationKey = '') {
     const product = products[index];
     if (!product || !selectionComplete(product, selection)) return false;
@@ -379,19 +385,27 @@
     const variation = variationKey ? product.variations?.find((v) => v.key === variationKey) : null;
     const basePrice = variation?.priceMinor ?? product.priceMinor ?? 0;
     const unitMinor = basePrice + selectionDelta(product, selection);
+    const maxQty = maxQuantityFor(product, variationKey);
     const existing = cart.get(key);
-    if (existing) existing.quantity = Math.min(99, existing.quantity + quantity);
-    else cart.set(key, {
-      key,
-      index,
-      productId: product.id,
-      title: variation ? `${product.title} (${variation.label})` : product.title,
-      variation: variationKey || '',
-      quantity,
-      unitMinor,
-      modifiers,
-      selection: JSON.parse(JSON.stringify(selection)),
-    });
+    if (existing) {
+      existing.quantity = Math.min(maxQty, existing.quantity + quantity);
+    } else {
+      if (cart.size >= MAX_CART_LINES) {
+        if (liveStatus) liveStatus.textContent = t.cartLineLimit || t.error;
+        return false;
+      }
+      cart.set(key, {
+        key,
+        index,
+        productId: product.id,
+        title: variation ? `${product.title} (${variation.label})` : product.title,
+        variation: variationKey || '',
+        quantity: Math.min(maxQty, quantity),
+        unitMinor,
+        modifiers,
+        selection: JSON.parse(JSON.stringify(selection)),
+      });
+    }
     resetRequestId();
     renderCart();
     return true;
@@ -399,7 +413,8 @@
   function setQuantity(key, quantity) {
     const line = cart.get(key);
     if (!line) return;
-    const next = Math.max(0, Math.min(99, quantity));
+    const maxQty = maxQuantityFor(products[line.index], line.variation);
+    const next = Math.max(0, Math.min(maxQty, quantity));
     if (next === 0) cart.delete(key); else line.quantity = next;
     resetRequestId();
     renderCart();
@@ -690,7 +705,8 @@
   detail.addEventListener('click', (event) => {
     const step = event.target.closest('#detail-qty [data-step]');
     if (!step) return;
-    detailQuantity = Math.max(1, Math.min(99, detailQuantity + Number(step.dataset.step)));
+    const maxQty = maxQuantityFor(products[activeIndex], currentVariation()?.key || '');
+    detailQuantity = Math.max(1, Math.min(maxQty, detailQuantity + Number(step.dataset.step)));
     $('#detail-quantity').textContent = new Intl.NumberFormat(locale === 'fa' ? 'fa-IR' : locale).format(detailQuantity);
     updateVariation();
   });
@@ -856,9 +872,11 @@
       // If no required modifiers exist, add immediately with smooth feedback; otherwise open detail sheet
       const hasRequired = (p.modifiers || []).some((g) => g.minSelections > 0);
       if (!hasRequired && !(p.modifiers || []).length) {
-        addToCart(index, 1, {}, p.selectedVariation || '');
-        buy.classList.add('is-added');
-        setTimeout(() => buy.classList.remove('is-added'), 700);
+        if (addToCart(index, 1, {}, p.selectedVariation || '')) {
+          buy.classList.add('is-added');
+          if (liveStatus) liveStatus.textContent = `${p.title}: ${t.addedBtn}`;
+          setTimeout(() => buy.classList.remove('is-added'), 700);
+        }
         return;
       }
       openDetail(index, buy);
@@ -962,12 +980,19 @@
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (submitting || data.demo || !form.reportValidity()) return;
+    if (submitting || data.demo || data.showcase || !orderingEnabled || !form.reportValidity()) return;
     const useCart = checkoutMode === 'cart' && cart.size > 0;
     const product = products[activeIndex];
     if (!useCart && !product) return;
     if (useCart) {
-      const signature = [...cart.values()].map((line) => `${line.key}x${line.quantity}`).sort().join(';');
+      const fields = new FormData(form);
+      const serviceMode = String(fields.get('serviceMode') || 'takeaway').trim();
+      const paymentChoice = String(fields.get('paymentChoice') || 'counter').trim();
+      const signature = [
+        serviceMode,
+        paymentChoice,
+        ...[...cart.values()].map((line) => `${line.key}x${line.quantity}`).sort(),
+      ].join(';');
       if (!pendingRequestId || pendingSignature !== signature) {
         pendingRequestId = randomId();
         pendingSignature = signature;
@@ -989,7 +1014,8 @@
       const result = await response.json().catch(() => null);
       if (!response.ok && Array.isArray(result?.methods)) paymentMethods(result.methods);
       const target = result?.redirectUrl || result?.confirmationUrl;
-      if (result?.ok === true && typeof target === 'string' && target) {
+      const accepted = result?.ok === true || (response.status === 503 && result?.pending === true);
+      if (accepted && typeof target === 'string' && target) {
         if (useCart) { cart.clear(); renderCart(); resetRequestId(); }
         const url = new URL(target, location.origin);
         const localPath = url.origin === location.origin ? url.pathname.replace(/^\/+/, '/') : null;
@@ -1004,7 +1030,11 @@
         console.warn('checkout: ok response without a receipt target', typeof result?.message === 'string' ? result.message.slice(0, 120) : '');
         showError(t.error);
       } else {
-        showError(result?.message || (response.status === 429 ? (data.locale === 'fa' ? 'کمی صبر کنید و دوباره تلاش کنید.' : 'Please wait a moment and try again.') : t.error));
+        const retryAfter = response.status === 429 ? Number.parseInt(response.headers.get('retry-after') || '', 10) : NaN;
+        const rateMsg = Number.isFinite(retryAfter) && retryAfter > 0
+          ? (data.locale === 'fa' ? `درخواست‌ها زیاد است. لطفاً ${new Intl.NumberFormat('fa-IR').format(retryAfter)} ثانیه صبر کنید.` : `Too many requests. Please wait ${retryAfter} seconds.`)
+          : (data.locale === 'fa' ? 'کمی صبر کنید و دوباره تلاش کنید.' : 'Please wait a moment and try again.');
+        showError(result?.message || (response.status === 429 ? rateMsg : t.error));
       }
     } catch { showError(t.error); }
     finally {
@@ -1017,7 +1047,10 @@
   document.querySelectorAll('.cms-form').forEach((cmsForm) => {
     cmsForm.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (data.demo) { cmsForm.querySelector('.form-status').textContent = t.demoCheckout; return; }
+      if (data.demo || data.showcase) {
+        cmsForm.querySelector('.form-status').textContent = data.showcase ? (t.showcaseFormDisabled || t.showcaseBanner) : t.demoCheckout;
+        return;
+      }
       if (!cmsForm.reportValidity()) return;
       const button = cmsForm.querySelector('[type="submit"]');
       if (button.disabled) return;

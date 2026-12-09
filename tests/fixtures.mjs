@@ -199,11 +199,20 @@ export async function startMockCms() {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://cms.internal');
-    state.requests.push({ path: url.pathname + url.search, authorization: req.headers.authorization, host: req.headers.host });
+    state.requests.push({ path: url.pathname + url.search, method: req.method, authorization: req.headers.authorization, host: req.headers.host, headers: req.headers });
     res.setHeader('content-type', 'application/json');
+    if (state.datasetRevision) res.setHeader('x-eshobe-dataset-revision', state.datasetRevision);
     const send = (value, status = 200) => { res.statusCode = status; res.end(JSON.stringify(value)); };
     if (state.unavailable) return send({ message: 'offline' }, 503);
     if (url.pathname === '/api/site') { state.siteCalls++; return send(req.headers.authorization === `Bearer ${API_KEY}` ? state.site : { error: 'unknown-host' }, req.headers.authorization === `Bearer ${API_KEY}` ? 200 : 404); }
+    if (url.pathname === '/api/checkout/callback' && req.method === 'GET') {
+      const confirmationUrl = `/checkout/${ORDER_ID}?r=${receiptSignature(RECEIPT_SECRET, SITE_ID, ORDER_ID)}`;
+      res.writeHead(302, { location: confirmationUrl });
+      return res.end();
+    }
+    if (url.pathname === '/api/payments/methods' && req.method === 'GET') {
+      return send({ currency: 'IRT', methods: state.site.payments.methods });
+    }
     if (url.pathname === '/api/checkout' && req.method === 'POST') {
       let raw = ''; for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw); state.checkouts.push({ body, headers: req.headers });

@@ -15,6 +15,21 @@ export const MENU_LIMIT_MAX = 100;
 
 const asInt = (value) => (Number.isSafeInteger(value) ? value : null);
 
+/** Returns true if an active required modifier group cannot be satisfied (e.g. all options retired or empty). */
+export function hasUnorderableRequiredGroup(product) {
+  for (const raw of product?.modifierGroups ?? []) {
+    if (!raw || typeof raw !== 'object' || raw.active === false) continue;
+    const min = asInt(raw.minSelections) ?? 0;
+    if (min <= 0) continue;
+    const activeCount = (raw.options ?? [])
+      .filter((option) => option && typeof option === 'object' && option.active !== false)
+      .filter((option) => typeof option.sourceId === 'string' && option.sourceId && typeof option.label === 'string' && option.label)
+      .filter((option) => Number.isSafeInteger(option.priceDelta)).length;
+    if (activeCount < min) return true;
+  }
+  return false;
+}
+
 /** `available` | `sold_out` | `unavailable`, matching CMS `src/lib/cafe-menu.ts`. */
 export function menuState(product) {
   if (!product || typeof product !== 'object') return 'unavailable';
@@ -25,6 +40,7 @@ export function menuState(product) {
     if (inventory === null || inventory < 0) return 'unavailable';
     if (inventory === 0) return 'sold_out';
   }
+  if (hasUnorderableRequiredGroup(product)) return 'unavailable';
   return 'available';
 }
 
